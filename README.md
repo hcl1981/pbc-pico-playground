@@ -10,12 +10,12 @@ Pico Playground ist der Nachfolger von [SPARKADE](https://github.com/hcl1981/pbc
 das nicht mehr gepflegt wird. Die Spielregeln von 19 Einzelspieler-Spielen stammen von
 dort, NEON RAIN sowie die komplette 2P-USB-Link-Sammlung sind neu.
 
-![Die 20 Einzelspieler-Spiele im Menü](bilder/menue.png)
+![1 Spieler: die 20 Spiele für einen Spieler im Menü](bilder/menue.png)
 
 Aufspielen: [`dist/pico-playground.uf2`](dist/pico-playground.uf2) auf das Laufwerk des
 PicoBoy ziehen (BOOT halten und einstecken) oder mit PBC+ Autoflash.
 
-## Einzelspieler (20 Spiele)
+## Für 1 Spieler (20 Spiele)
 
 | Spiel | in SPARKADE | Welt |
 |---|---|---|
@@ -40,7 +40,7 @@ PicoBoy ziehen (BOOT halten und einstecken) oder mit PBC+ Autoflash.
 | CLOUD CAT | SKYHOP | Katze auf Wolken |
 | NEON RAIN | – (neu) | Seitwärts-Shooter: Polizeigleiter in der Megastadt bei Nacht und Regen |
 
-## 2P USB LINK (14 Zweispieler-Spiele)
+## Für 2 Spieler: 2P USB LINK (14 Duelle, nur zu zweit)
 
 Zwei PicoBoy Color Plus einfach direkt mit einem **USB-C-zu-USB-C-Kabel** verbinden:
 Host- und Join-Rolle werden automatisch ausgehandelt. Startet ein Spieler ein Spiel aus
@@ -53,7 +53,7 @@ Die Duelle lassen sich **nur zu zweit** spielen, mit zwei Geräten: Einen Comput
 gibt es nicht. Zwölf der 14 sind eigene Spiele, FROG CHOIR VS und GERM WARS VS sind die
 Zweispieler-Fassungen der gleichnamigen Einzelspieler-Spiele.
 
-![Die 14 Zweispieler-Spiele über USB-C-Link](bilder/menue_2p.png)
+![2 Spieler: die 14 Duelle, nur zu zweit mit zwei Geräten am USB-C-Kabel](bilder/menue_2p.png)
 
 | Spiel | Welt & Spielprinzip |
 |---|---|
