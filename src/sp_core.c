@@ -200,10 +200,10 @@ static bool poll_bg_link_autolaunch(void)
 {
     if (sp_mp_game_count <= 0)
         return false;
-    /* Always listen in the background across boot screen, main menu, 2P menu,
-     * lobby, and game-over (just like pbc_lobby.c) so starting a 2P game on
-     * either PicoBoy immediately launches it on the paired handheld too! */
-    if (!sp_link_bg_active() && t_all > 0.05f)
+    /* Always listen in the background across main menu, 2P menu, lobby, and
+     * game-over (NOT on S_BOOT so USB Autoflash / picotool works without BOOT
+     * whenever the PicoBoy is plugged into a PC!). */
+    if (!sp_link_bg_active())
         sp_link_bg_start();
     sp_link_cfg_t agreed;
     bool is_master = false;
@@ -283,8 +283,10 @@ void sp_tick(uint32_t buttons, float dt)
     t_all += dt;
     if (link_lost_t > 0) link_lost_t -= dt;
 
-    /* While outside active gameplay, listen in background for a linked PicoBoy launching a 2P game */
-    if (state != S_PLAY && poll_bg_link_autolaunch())
+    /* While outside the start screen and active gameplay, listen in background
+     * for a linked PicoBoy launching a 2P game. Keeping S_BOOT free of usblink
+     * guarantees USB Autoflash (picotool load -f) works without the BOOT button! */
+    if (state != S_BOOT && state != S_PLAY && poll_bg_link_autolaunch())
         return;
 
     switch (state) {

@@ -44,7 +44,8 @@ PicoBoy ziehen (BOOT halten und einstecken) oder mit PBC+ Autoflash.
 Zwei PicoBoy Color Plus einfach direkt mit einem **USB-C-zu-USB-C-Kabel** verbinden:
 Host- und Join-Rolle werden automatisch ausgehandelt. Startet ein Spieler ein Spiel aus
 der Rubrik **2P USB LINK** (`21 / 21`), zieht der gekoppelte zweite PicoBoy automatisch
-mit (auch vom Titelbild, Hauptmenü oder Game-Over-Schirm aus) und läuft im
+mit (sobald er im Hauptmenü, 2P-Menü oder auf dem Game-Over-Schirm ist – auf dem
+Startbild bleibt reguläres USB für Autoflash ohne BOOT-Taste aktiv) und läuft im
 deterministischen 60-Hz-Lockstep.
 
 ![Die 14 Zweispieler-Spiele über USB-C-Link](bilder/menue_2p.png)
