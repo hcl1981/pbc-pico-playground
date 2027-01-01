@@ -1,6 +1,7 @@
 # PICO PLAYGROUND
 
-34 Arcade-Spiele (**20 Einzelspieler-Spiele + 14 Zweispieler-Spiele über USB-C-Link**)
+32 Arcade-Spiele (**20 für einen Spieler, 14 Duelle nur für zwei Spieler mit zwei
+Geräten am USB-C-Kabel**; FROG CHOIR und GERM WARS gibt es in beiden Fassungen)
 als **eine Firmware in C** für den **PicoBoy Color Plus** (RP2350, Display 240×280,
 Joystick, Tasten A und B). Jedes Spiel hat seine eigene Welt: eigenes Aussehen, eigene
 Geräusche und eine eigene Musik, von knuffig bis futuristisch, und drei Modi.
@@ -47,6 +48,10 @@ der Rubrik **2P USB LINK** (`21 / 21`), zieht der gekoppelte zweite PicoBoy auto
 mit (sobald er im Hauptmenü, 2P-Menü oder auf dem Game-Over-Schirm ist – auf dem
 Startbild bleibt reguläres USB für Autoflash ohne BOOT-Taste aktiv) und läuft im
 deterministischen 60-Hz-Lockstep.
+
+Die Duelle lassen sich **nur zu zweit** spielen, mit zwei Geräten: Einen Computergegner
+gibt es nicht. Zwölf der 14 sind eigene Spiele, FROG CHOIR VS und GERM WARS VS sind die
+Zweispieler-Fassungen der gleichnamigen Einzelspieler-Spiele.
 
 ![Die 14 Zweispieler-Spiele über USB-C-Link](bilder/menue_2p.png)
 
