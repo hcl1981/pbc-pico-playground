@@ -87,7 +87,7 @@ PICO_SDK_PATH=/pfad/zum/pico-sdk ./build.sh      # ergibt dist/pico-playground.u
 tools/host.sh /tmp/host                          # PC-Bau zum Testen, siehe tools/host.c
 ```
 
-Die Firmware meldet sich am USB als „PBC+ PICO PLAYGROUND“ und lässt sich ohne
+Die Firmware meldet sich am USB als „PICO PLAYGROUND“ und lässt sich ohne
 BOOT-Taste ersetzen (PBC+ Autoflash, `picotool load -f`).
 
 ## Lizenz

@@ -1,4 +1,4 @@
-/* sp.h -- SPARKADE WORLDS on the PicoBoy Color Plus: what the games and the frame share.
+/* sp.h -- PICO PLAYGROUND on the PicoBoy Color Plus: what the games and the frame share.
  *
  * The nineteen games of SPARKADE, each in a world of its own: its own
  * colours, figures, boxes, sounds and music (see WELTEN.md). The rules of

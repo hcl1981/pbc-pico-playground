@@ -1,6 +1,6 @@
-# SPARKADE WORLDS -- the nineteen games of SPARKADE, each in a world of its own, for the PicoBoy Color Plus
+# PICO PLAYGROUND -- 20 single-player and 14 two-player games, each in a world of its own, for the PicoBoy Color Plus
 #
-#   ./build.sh        builds dist/sparkade-worlds.uf2
+#   ./build.sh        builds dist/pico-playground.uf2
 cmake_minimum_required(VERSION 3.13)
 
 set(PICO_PLATFORM rp2350-arm-s)

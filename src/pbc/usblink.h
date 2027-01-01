@@ -23,7 +23,7 @@
 // Beide Frames haben feste Laenge (kein Laengen-Handshake noetig):
 //   [0xA5][len][payload ...][crc16_lo][crc16_hi]
 //
-// GPL-2.0-or-later (wie der Rest des Ports).
+// MIT-Lizenz (siehe LICENSE), wie der Rest von Pico Playground.
 //
 
 #ifndef _USBLINK_H

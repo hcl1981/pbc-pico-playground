@@ -2,7 +2,7 @@
 // usblink -- getakteter Halbduplex-Link ueber D+/D- des USB-C-Ports.
 // Siehe usblink.h fuer die Protokollbeschreibung.
 //
-// GPL-2.0-or-later (wie der Rest des Ports).
+// MIT-Lizenz (siehe LICENSE), wie der Rest von Pico Playground.
 //
 
 #include "usblink.h"
