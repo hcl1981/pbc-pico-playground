@@ -1,6 +1,6 @@
-# PICO PLAYGROUND -- the nineteen games of SPARKADE, each in a world of its own, for the PicoBoy Color Plus
+# SPARKADE WORLDS -- the nineteen games of SPARKADE, each in a world of its own, for the PicoBoy Color Plus
 #
-#   ./build.sh        builds dist/pico-playground.uf2
+#   ./build.sh        builds dist/sparkade-worlds.uf2
 cmake_minimum_required(VERSION 3.13)
 
 set(PICO_PLATFORM rp2350-arm-s)
@@ -16,11 +16,13 @@ add_executable(sparkade_worlds
     src/sp_core.c
     src/sp_gfx.c
     src/sp_snd.c
+    src/sp_link.c
     ${GAMES}
     src/pbc/main.c
     src/pbc/display.c
     src/pbc/input.c
     src/pbc/audio.c
+    src/pbc/usblink.c
 )
 target_include_directories(sparkade_worlds PRIVATE src)
 target_compile_definitions(sparkade_worlds PRIVATE
@@ -33,7 +35,7 @@ target_compile_options(sparkade_worlds PRIVATE -Wall -Wextra -Wno-unused-paramet
 # the drawing is where the time goes
 set_source_files_properties(src/sp_gfx.c PROPERTIES COMPILE_FLAGS "-O3")
 target_link_libraries(sparkade_worlds
-    pico_stdlib hardware_spi hardware_dma hardware_pwm hardware_gpio hardware_clocks hardware_flash hardware_sync
+    pico_stdlib pico_unique_id hardware_spi hardware_dma hardware_pwm hardware_gpio hardware_clocks hardware_flash hardware_sync
 )
 # no serial console: UART0's default pins are the joystick's CENTER and RIGHT
 pico_enable_stdio_uart(sparkade_worlds 0)
@@ -45,7 +47,7 @@ target_compile_definitions(sparkade_worlds PRIVATE
     PICO_STDIO_USB_ENABLE_RESET_VIA_BAUD_RATE=1
     PICO_STDIO_USB_ENABLE_RESET_VIA_VENDOR_INTERFACE=1
     PICO_STDIO_USB_CONNECT_WAIT_TIMEOUT_MS=0
-    USBD_PRODUCT="PBC+ PICO PLAYGROUND"
+    USBD_PRODUCT="PICO PLAYGROUND"
 )
 # panic and failed assertions end on the panel (src/pbc/main.c)
 target_link_options(sparkade_worlds PRIVATE -Wl,--wrap=panic -Wl,--wrap=hard_assertion_failure)

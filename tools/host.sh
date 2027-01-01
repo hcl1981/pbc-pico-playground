@@ -16,12 +16,13 @@ OUT="${1:-$HIER/build-host/host}"
 mkdir -p "$(dirname "$OUT")"
 if [ -n "${ONLY:-}" ]; then
     TABLE="$(dirname "$OUT")/games_only_$ONLY.c"
-    printf '#include "sp.h"\nextern const sp_game_t game_%s;\nconst sp_game_t *const sp_games[] = { &game_%s };\nconst int sp_game_count = 1;\n' "$ONLY" "$ONLY" > "$TABLE"
+    printf '#include "sp.h"\nextern const sp_game_t game_%s;\nconst sp_game_t *const sp_games[] = { &game_%s };\nconst int sp_game_count = 1;\nconst sp_game_t *const sp_mp_games[] = { NULL };\nconst int sp_mp_game_count = 0;\n' "$ONLY" "$ONLY" > "$TABLE"
     GAMES=("$HIER/src/games/$ONLY.c" "$TABLE")
 else
     GAMES=("$HIER"/src/games/*.c)
 fi
 gcc -O2 -g -Wall -Wextra -Wno-unused-parameter -Wdouble-promotion -Werror -fsingle-precision-constant \
     -DSP_HOST -fsanitize=address,undefined -fno-omit-frame-pointer -I"$HIER/src" \
-    "$HIER"/src/sp_core.c "$HIER"/src/sp_gfx.c "$HIER"/src/sp_snd.c "${GAMES[@]}" \
+    "$HIER"/src/sp_core.c "$HIER"/src/sp_gfx.c "$HIER"/src/sp_snd.c "$HIER"/src/sp_link.c \
+    "$HIER"/src/pbc/usblink.c "${GAMES[@]}" \
     "$HIER/tools/host.c" "$@" -lm -o "$OUT"

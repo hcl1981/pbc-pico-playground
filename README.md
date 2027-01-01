@@ -1,17 +1,20 @@
 # PICO PLAYGROUND
 
-20 Arcade-Spiele als **eine Firmware in C** für den **PicoBoy Color Plus** (RP2350,
-Display 240×280, Joystick, Tasten A und B). Jedes Spiel hat seine eigene Welt: eigenes
-Aussehen, eigene Geräusche und eine eigene Musik, von knuffig bis futuristisch, und
-drei Modi (NORMAL, FAST, EXTREME).
+34 Arcade-Spiele (**20 Einzelspieler-Spiele + 14 Zweispieler-Spiele über USB-C-Link**)
+als **eine Firmware in C** für den **PicoBoy Color Plus** (RP2350, Display 240×280,
+Joystick, Tasten A und B). Jedes Spiel hat seine eigene Welt: eigenes Aussehen, eigene
+Geräusche und eine eigene Musik, von knuffig bis futuristisch, und drei Modi.
 
 Pico Playground ist der Nachfolger von [SPARKADE](https://github.com/hcl1981/pbc-sparkade),
-das nicht mehr gepflegt wird. Die Spielregeln von 19 Spielen stammen von dort, NEON RAIN ist neu.
+das nicht mehr gepflegt wird. Die Spielregeln von 19 Einzelspieler-Spielen stammen von
+dort, NEON RAIN sowie die komplette 2P-USB-Link-Sammlung sind neu.
 
-![Die 20 Spiele im Menü](bilder/menue.png)
+![Die 20 Einzelspieler-Spiele im Menü](bilder/menue.png)
 
 Aufspielen: [`dist/pico-playground.uf2`](dist/pico-playground.uf2) auf das Laufwerk des
 PicoBoy ziehen (BOOT halten und einstecken) oder mit PBC+ Autoflash.
+
+## Einzelspieler (20 Spiele)
 
 | Spiel | in SPARKADE | Welt |
 |---|---|---|
@@ -32,9 +35,36 @@ PicoBoy ziehen (BOOT halten und einstecken) oder mit PBC+ Autoflash.
 | WATERWORKS | DRAINLINE | Wasserrohre |
 | GERM WARS | CONQUERX | Bakterien in der Petrischale |
 | SUNSET GLIDE | APEXWIRE | Achtziger-Abendrot |
-| ABYSS DIVER | CAVEX | U-Boot in der Unterwasserhöhle |
+| ABYSS DIVER | CAVEX | U-Boot-Rettungsmission: gestrandete Taucher bergen & zur Unterwasserstation bringen |
 | CLOUD CAT | SKYHOP | Katze auf Wolken |
 | NEON RAIN | – (neu) | Seitwärts-Shooter: Polizeigleiter in der Megastadt bei Nacht und Regen |
+
+## 2P USB LINK (14 Zweispieler-Spiele)
+
+Zwei PicoBoy Color Plus einfach direkt mit einem **USB-C-zu-USB-C-Kabel** verbinden:
+Host- und Join-Rolle werden automatisch ausgehandelt. Startet ein Spieler ein Spiel aus
+der Rubrik **2P USB LINK** (`21 / 21`), zieht der gekoppelte zweite PicoBoy automatisch
+mit (auch vom Titelbild, Hauptmenü oder Game-Over-Schirm aus) und läuft im
+deterministischen 60-Hz-Lockstep.
+
+![Die 14 Zweispieler-Spiele über USB-C-Link](bilder/menue_2p.png)
+
+| Spiel | Welt & Spielprinzip |
+|---|---|
+| CIRCUIT CLASH | Lichtrenner-Duell auf einer bestückten Leiterplatte (Tron) |
+| STOMP GLADE | Hasen-Sprungduell im Märchenwald mit Sprungpilzen (Jump 'n Bump) |
+| POWDER KEEP | Schwarzpulver-Gewölbe-Duell mit Kisten, Power-ups & Bombenkick |
+| DESK RALLY | Micro-Autorennen über Schreibtisch, Werkbank und Bistrotisch |
+| BARON SKIES | Doppeldecker-Luftkampf rund um Zeppelin, Wolken und Ballons |
+| KABUTO RING | Käfer-Sumo im Tempel-Dohyo, auf der Eisscholle und am Vulkan |
+| SCOPE DUEL | Vektor-Raumkampf auf einem analogen Oszilloskop / Vectrex |
+| AIR PUCK | Air-Hockey & Tischtennis aus eigener Perspektive pro Gerät |
+| TANK RIDGE | Rundenbasiertes Panzer-Artillerieduell über zerstörbarem Gelände |
+| QUAD DROP | Vier-gewinnt im klassischen 3D-Spritzguss-Plastikrahmen |
+| TOURNAMENT CHESS | Vollständiges Schach mit Staunton-Figuren & automatischer Brettdrehung |
+| GRID PEN | Käsekästchen auf Karopapier, Millimeterpapier und Kreidetafel |
+| FROG CHOIR VS | 2-Spieler-Merkduell am Froschteich |
+| GERM WARS VS | 2-Spieler-Bakterienduell in der Petrischale |
 
 ## Was gegenüber SPARKADE anders ist
 

@@ -1,6 +1,6 @@
 /* cavex.c -- ABYSS DIVER: a small submarine in a cave under the sea.
  *
- * The world of PICO PLAYGROUND: water that darkens with the depth, filled
+ * The world of SPARKADE WORLDS: water that darkens with the depth, filled
  * rock with algae and glowing plants, a yellow submarine that pushes itself
  * along on air bubbles. The rules are CAVEX's, unchanged: turn the sub left
  * and right, run the propeller against the sinking, do not hit the rock too
@@ -40,9 +40,9 @@ typedef struct {
 } cfg_t;
 
 static const cfg_t cfgs[3] = {
-    { 165, 410, 3.4f,  4.5f, 100, 0.24f, 148, 3.6f, 1.0f },
-    { 225, 515, 3.85f, 6.0f, 75,  0.42f, 132, 2.7f, 1.35f },
-    { 285, 625, 4.2f,  7.5f, 1,   2.0f,  118, 2.1f, 1.75f },
+    { 158, 415, 3.45f, 3.5f, 160, 0.12f, 175, 3.9f, 1.0f },  /* NORMAL: sturdy hull, forgiving bumps & landing */
+    { 215, 515, 3.85f, 5.4f, 100, 0.28f, 145, 2.8f, 1.35f }, /* FAST */
+    { 285, 625, 4.2f,  7.5f, 1,   2.0f,  118, 2.1f, 1.75f }, /* EXTREME */
 };
 
 /* # rock, . open, S start pad, P refuel + checkpoint pad, F exit pad,
@@ -105,12 +105,13 @@ static const char *const maps[3][ROWS] = {
 };
 static const char *const sector_name[3] = { "01 KELP SHAFT", "02 CORAL MAZE", "03 THE TRENCH" };
 
-#define C_PAD   RGB(79, 255, 226)           /* air stations, checkpoint messages */
-#define C_EXIT  RGB(130, 255, 90)
-#define C_CORE  RGB(255, 226, 244)          /* pearls */
-#define C_HURT  RGB(255, 120, 70)           /* chips of rock */
-#define C_BUB   RGB(170, 236, 255)          /* air bubbles */
-#define C_STING RGB(255, 110, 220)          /* jellyfish awake */
+#define C_PAD    RGB(79, 255, 226)          /* air stations, checkpoint messages */
+#define C_EXIT   RGB(130, 255, 90)          /* open sea base airlock */
+#define C_LOCK   RGB(255, 178, 58)          /* locked sea base (divers still missing) */
+#define C_CORE   RGB(255, 136, 48)          /* rescue diver orange suit */
+#define C_HURT   RGB(255, 120, 70)          /* chips of rock */
+#define C_BUB    RGB(170, 236, 255)         /* air bubbles */
+#define C_STING  RGB(255, 110, 220)         /* jellyfish awake */
 
 #define N_EDGE  720
 #define N_DRAW  420
@@ -149,6 +150,7 @@ typedef struct {
     int sh_x, sh_y;
 
     const char *banner, *banner2;
+    char banner2_buf[28];
     px_t banner_col;
     float banner_t;
 
@@ -201,6 +203,22 @@ static void build_sector(void)
     g->landed = g->cp = NULL;
     float sx = CELL * 3.0f, sy = CELL * 14.0f;
 
+    /* Bitmasks selecting well-spaced rescue divers per sector & mode:
+     * NORMAL = 3 divers, FAST = 4 divers, EXTREME = 5 divers */
+    static const uint16_t diver_mask[3][3] = {
+        { (1u << 1) | (1u << 2) | (1u << 4),
+          (1u << 1) | (1u << 2) | (1u << 4) | (1u << 5),
+          (1u << 0) | (1u << 1) | (1u << 2) | (1u << 4) | (1u << 5) }, /* Sector 0 */
+        { (1u << 1) | (1u << 3) | (1u << 4),
+          (1u << 0) | (1u << 1) | (1u << 3) | (1u << 4),
+          (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4) }, /* Sector 1 */
+        { (1u << 0) | (1u << 1) | (1u << 3),
+          (1u << 0) | (1u << 1) | (1u << 3) | (1u << 4),
+          (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4) }, /* Sector 2 */
+    };
+    uint16_t dmask = diver_mask[g->sector][sp_clampi(g->mode, 0, 2)];
+    int c_idx = 0;
+
     for (int r = 0; r < ROWS; r++) {
         for (int c = 0; c < COLS; c++) {
             char ch = maps[g->sector][r][c];
@@ -230,8 +248,9 @@ static void build_sector(void)
                     }
                 }
             } else if (ch == 'C') {
-                if (g->n_core < N_CORE)
+                if ((dmask & (1u << c_idx)) && g->n_core < N_CORE)
                     g->core[g->n_core++] = (core_t){ cx, cy, false };
+                c_idx++;
             } else if (ch == 'L') {
                 /* from rock to rock along the narrower way */
                 int u = r, d = r, l = c, ri = c;
@@ -305,6 +324,14 @@ static void reset_ship(float x, float y, pad_t *pad)
     g->thrusting = false;
 }
 
+static int divers_saved(const game_t *g)
+{
+    int n = 0;
+    for (int i = 0; i < g->n_core; i++)
+        if (g->core[i].got) n++;
+    return n;
+}
+
 static void start_sector(int s)
 {
     game_t *g = G;
@@ -315,7 +342,8 @@ static void start_sector(int s)
     memset(g->spark, 0, sizeof g->spark);
     memset(g->pop, 0, sizeof g->pop);
     reset_ship(g->x, g->y, NULL);
-    show_banner(sector_name[s], "FIND THE EXIT DOCK!", sp_th.bright, 2.0f);
+    snprintf(g->banner2_buf, sizeof g->banner2_buf, "RESCUE ALL %d DIVERS!", g->n_core);
+    show_banner(sector_name[s], g->banner2_buf, sp_th.bright, 2.2f);
 }
 
 static void start(int mode)
@@ -363,7 +391,15 @@ static void add_pop(float x, float y, const char *text, px_t col, float life)
 }
 
 /* the sounds of the deep: soft, round, a sonar now and then */
-static void snd_core(void) { sp_tone(1175, 35); sp_tone(1568, 35); sp_tone(2093, 70); }
+static void snd_core(bool all_done)
+{
+    sp_tone(988, 40); sp_tone(1319, 40); sp_tone(1760, 75);
+    if (all_done) {
+        sp_tone(2093, 90);
+        sp_tone(2637, 130);
+    }
+}
+static void snd_locked(void) { sp_tone(330, 55); sp_tone(247, 90); }
 static void snd_land(bool exit_pad)
 {
     static const uint16_t a[5] = { 392, 523, 587, 784, 1047 };
@@ -479,7 +515,7 @@ static bool update(const sp_in_t *in, float dt)
         if (g->state_t > 4.0f || (g->state_t > 0.8f && (in->pressed & SP_B))) {
             if (g->sector >= 2) {
                 final_score = g->bank;
-                final_why = "SURFACED!";
+                final_why = "ALL DIVERS SAVED!";
                 return false;
             }
             start_sector(g->sector + 1);
@@ -532,7 +568,7 @@ static bool update(const sp_in_t *in, float dt)
         g->vx *= drag; g->vy *= drag;
         g->x += g->vx * dt;
         g->y += g->vy * dt;
-    } else if (g->landed->kind == 'P' || g->landed->kind == 'S') {
+    } else if (g->landed->kind == 'P' || g->landed->kind == 'S' || g->landed->kind == 'F') {
         g->fuel = fminf(100.0f, g->fuel + 38.0f * dt);
         g->shield = fminf(c->max_shield, g->shield + 28.0f * dt);
     }
@@ -552,8 +588,16 @@ static bool update(const sp_in_t *in, float dt)
                 if (g->landed != pad) {
                     g->landed = pad;
                     if (pad->kind == 'F') {
-                        extract();
-                        return true;
+                        int rem = g->n_core - divers_saved(g);
+                        if (rem <= 0) {
+                            extract();
+                            return true;
+                        }
+                        /* Airlock stays sealed until all divers are rescued — still refills air/hull! */
+                        snprintf(g->banner2_buf, sizeof g->banner2_buf, "RESCUE %d MORE!", rem);
+                        show_banner("AIRLOCK SEALED", g->banner2_buf, C_LOCK, 1.8f);
+                        add_pop(pad->x, pad->y - 62.0f, "NEED ALL DIVERS", C_LOCK, 1.2f);
+                        snd_locked();
                     }
                     if (pad->kind == 'P') {
                         g->resp_x = pad->x; g->resp_y = pad->y - SHIP_R - 1.0f;
@@ -561,7 +605,7 @@ static bool update(const sp_in_t *in, float dt)
                         if (!pad->visited) {
                             pad->visited = true;
                             g->score += 500.0f;
-                            add_pop(pad->x, pad->y - 62.0f, "STATION +500", C_PAD, 1.2f);
+                            add_pop(pad->x, pad->y - 62.0f, "CHECKPOINT +500", C_PAD, 1.2f);
                             show_banner("FILLING AIR", "CHECKPOINT SAVED", C_PAD, 1.4f);
                             snd_land(false);
                         } else {
@@ -597,8 +641,9 @@ static bool update(const sp_in_t *in, float dt)
             g->vx -= 1.48f * vn * ux;
             g->vy -= 1.48f * vn * uy;
             g->vx *= 0.85f; g->vy *= 0.85f;
-            if (impact > 42.0f && g->bump_cd <= 0) {
-                g->bump_cd = 0.22f;
+            float min_imp = g->mode == 0 ? 56.0f : 42.0f;
+            if (impact > min_imp && g->bump_cd <= 0) {
+                g->bump_cd = g->mode == 0 ? 0.30f : 0.22f;
                 g->shield -= impact * c->bump_mult;
                 g->shake = fminf(0.45f, impact * 0.003f);
                 emit_sparks(cx, cy, C_HURT, 10, 180);
@@ -611,18 +656,33 @@ static bool update(const sp_in_t *in, float dt)
         }
     }
 
-    /* 3. energy cores */
+    /* 3. stranded divers to rescue */
     for (int i = 0; i < g->n_core; i++) {
         core_t *co = &g->core[i];
         if (co->got) continue;
         float dx = g->x - co->x, dy = g->y - co->y;
-        if (dx * dx + dy * dy < (12.0f + SHIP_R) * (12.0f + SHIP_R)) {
+        float d2 = dx * dx + dy * dy;
+        /* Diver eagerly swims slightly toward nearby rescue sub */
+        if (d2 < 54.0f * 54.0f && d2 > 4.0f) {
+            float d = sqrtf(d2);
+            co->x += (dx / d) * 34.0f * dt;
+            co->y += (dy / d) * 34.0f * dt;
+        }
+        if (d2 < (16.0f + SHIP_R) * (16.0f + SHIP_R)) {
             co->got = true;
             g->score += 400.0f;
-            g->fuel = fminf(100.0f, g->fuel + 18.0f);
-            emit_sparks(co->x, co->y, C_CORE, 14, 200);
-            add_pop(co->x, co->y - 14.0f, "+400 +AIR", C_CORE, 0.9f);
-            snd_core();
+            g->fuel = fminf(100.0f, g->fuel + 22.0f);
+            int saved = divers_saved(g);
+            bool done = (saved >= g->n_core);
+            emit_sparks(co->x, co->y, C_BUB, 12, 180);
+            emit_sparks(co->x, co->y, done ? C_EXIT : C_CORE, 10, 210);
+            if (done) {
+                add_pop(co->x, co->y - 16.0f, "ALL SAVED!", C_EXIT, 1.2f);
+                show_banner("ALL DIVERS ABOARD!", "DOCK AT SEA BASE!", C_EXIT, 2.3f);
+            } else {
+                add_pop(co->x, co->y - 14.0f, "SAVED! +400", C_CORE, 1.0f);
+            }
+            snd_core(done);
         }
     }
 
@@ -635,8 +695,8 @@ static bool update(const sp_in_t *in, float dt)
         float cx = lz->x1 + dx * t, cy = lz->y1 + dy * t;
         float ex = g->x - cx, ey = g->y - cy;
         if (ex * ex + ey * ey < (SHIP_R + 3.0f) * (SHIP_R + 3.0f)) {
-            g->bump_cd = 0.38f;
-            g->shield -= 45.0f;
+            g->bump_cd = 0.45f;
+            g->shield -= (g->mode == 0) ? 26.0f : 45.0f;
             g->shake = 0.4f; g->flash = 0.3f;
             emit_sparks(cx, cy, SP_RED, 16, 220);
             if (g->shield <= 0) {
@@ -980,6 +1040,157 @@ static void sting(int x0, int y0, int x1, int y1, uint32_t seed)
     sp_line(mx, my, x1, y1, RGB(255, 240, 210));
 }
 
+/* Expressive miniature stranded scuba diver in high-vis orange/white suit,
+ * kicking flippers, waving arm, yellow O2 tank, cyan visor & SOS helmet strobe. */
+static void draw_diver(int x, int y, float t, int idx)
+{
+    float ph = t * 4.2f + (float)idx * 1.9f;
+    int bob = (int)lroundf(sp_sin(ph * 0.7f) * 2.0f);
+    int cy = y + bob;
+    int wave = (int)lroundf(sp_sin(ph * 2.6f) * 2.4f);
+    int kick = (int)lroundf(sp_sin(ph * 2.2f) * 2.0f);
+
+    /* Rhythmic SOS beacon glow around helmet */
+    float sos = sp_sin(t * 7.0f + (float)idx * 1.3f);
+    int gl = 75 + (int)(110.0f * (0.5f + 0.5f * sos));
+    sp_ellipse_add(x, cy - 6, 10, 9, sp_scale(RGB(96, 48, 12), gl));
+    sp_ellipse_add(x, cy - 6, 5, 5, sp_scale(RGB(140, 120, 44), gl));
+
+    /* Rising tiny air bubbles from regulator */
+    for (int b = 0; b < 2; b++) {
+        float bf = fmodf(t * 1.15f + (float)idx * 0.37f + (float)b * 0.5f, 1.0f);
+        int bx = x + 2 + (int)lroundf(sp_sin(bf * 6.0f + (float)idx) * 2.0f);
+        int by = cy - 9 - (int)(bf * 14.0f);
+        if (bf < 0.85f) {
+            sp_circle(bx, by, b == 0 ? 1 : 0, C_BUB);
+            sp_px(bx, by, SP_WHITE);
+        }
+    }
+
+    const px_t ink    = RGB(28, 22, 26);
+    const px_t suit   = RGB(255, 118, 34);
+    const px_t suit_d = RGB(182, 62, 16);
+    const px_t suit_h = RGB(255, 196, 118);
+    const px_t fin    = RGB(30, 50, 92);
+    const px_t tank   = RGB(238, 204, 62);
+    const px_t tank_d = RGB(154, 120, 26);
+
+    /* Yellow twin scuba oxygen cylinder on back (left side) */
+    sp_fill(x - 6, cy - 3, 3, 7, tank_d);
+    sp_fill(x - 5, cy - 3, 2, 6, tank);
+    sp_px(x - 5, cy - 4, RGB(196, 208, 222));
+
+    /* Animated kicking legs + flippers */
+    sp_line(x - 2, cy + 4, x - 4, cy + 8 + kick, suit_d);
+    sp_line(x + 1, cy + 4, x + 2, cy + 8 - kick, suit);
+    sp_fill(x - 6, cy + 8 + kick, 4, 2, fin);
+    sp_fill(x + 1, cy + 8 - kick, 4, 2, fin);
+
+    /* High-visibility orange wetsuit torso with reflective white chest band */
+    sp_fill(x - 3, cy - 3, 7, 8, ink);
+    sp_fill(x - 2, cy - 2, 5, 6, suit_d);
+    sp_fill(x - 2, cy - 2, 4, 5, suit);
+    sp_fill(x - 2, cy,     5, 1, RGB(246, 248, 252)); /* reflective safety stripe */
+    sp_px(x - 1, cy - 2, suit_h);
+
+    /* Left resting arm & right frantically waving arm! */
+    sp_line(x - 2, cy - 1, x - 5, cy + 2, suit_d);
+    sp_line(x + 2, cy - 1, x + 6, cy - 5 + wave, suit);
+    sp_line(x + 2, cy,     x + 6, cy - 4 + wave, suit_d);
+    sp_px(x + 6, cy - 5 + wave, RGB(246, 248, 252)); /* white glove */
+
+    /* Rounded deep-sea diving helmet + glowing cyan visor + SOS headlamp */
+    sp_disc(x, cy - 6, 4, ink);
+    sp_disc(x, cy - 6, 3, RGB(224, 232, 240));
+    sp_px(x - 1, cy - 8, SP_WHITE);
+    sp_fill(x, cy - 7, 3, 2, RGB(84, 218, 248));
+    sp_px(x + 1, cy - 7, SP_WHITE);
+    /* Flashing SOS lamp atop helmet */
+    if (sos > 0.15f) {
+        sp_px(x, cy - 10, SP_GOLD);
+        sp_px(x, cy - 11, SP_WHITE);
+        sp_px_add(x - 1, cy - 10, SP_GOLD);
+        sp_px_add(x + 1, cy - 10, SP_GOLD);
+    }
+}
+
+/* Pressurized deep-sea underwater research station habitat behind the F dock */
+static void draw_sea_base(int xa, int xb, int y, bool unlocked, int pulse, float t)
+{
+    int xm = (xa + xb) / 2;
+    int pw = xb - xa + 1;
+    px_t st_col = unlocked ? C_EXIT : C_LOCK;
+
+    /* Heavy support pylons anchoring habitat into rock ledge */
+    sp_fill(xa + 1, y - 16, 4, 22, RGB(58, 74, 92));
+    sp_fill(xa + 2, y - 16, 1, 21, RGB(112, 134, 156));
+    sp_fill(xb - 4, y - 16, 4, 22, RGB(58, 74, 92));
+    sp_fill(xb - 3, y - 16, 1, 21, RGB(112, 134, 156));
+
+    /* Pressurized titanium habitat dome rising behind docking bay */
+    int dome_r = pw / 2 + 2;
+    if (dome_r < 18) dome_r = 18;
+    int dome_y = y - 18;
+    /* Subtle ambient glow behind habitat */
+    sp_ellipse_add(xm, dome_y - 4, dome_r + 8, 18, sp_scale(unlocked ? RGB(28, 84, 54) : RGB(68, 44, 16), 120 + pulse / 3));
+
+    /* Outer dark titanium hull + shaded metallic dome shell */
+    sp_ellipse(xm, dome_y, dome_r + 1, 14, RGB(34, 46, 62));
+    sp_ellipse(xm, dome_y, dome_r, 13, RGB(74, 92, 114));
+    sp_ellipse(xm, dome_y - 2, dome_r - 2, 10, RGB(114, 136, 162));
+    sp_ellipse(xm - 3, dome_y - 5, dome_r - 6, 5, RGB(164, 186, 210));
+    /* Lower pressurized collar & bolted flange band */
+    sp_fill(xm - dome_r, dome_y + 1, dome_r * 2 + 1, 16, RGB(54, 68, 86));
+    sp_fill(xm - dome_r + 2, dome_y + 2, dome_r * 2 - 3, 14, RGB(78, 96, 118));
+    sp_fill(xm - dome_r, dome_y + 1, dome_r * 2 + 1, 2, RGB(144, 166, 190));
+    /* Vertical steel reinforcement ribs */
+    sp_fill(xm - 9, dome_y - 11, 2, 27, RGB(52, 66, 84));
+    sp_fill(xm + 8, dome_y - 11, 2, 27, RGB(52, 66, 84));
+
+    /* Sonar & radio mast atop habitat dome with pulsing status beacon */
+    sp_fill(xm - 1, dome_y - 25, 2, 13, RGB(132, 152, 174));
+    sp_fill(xm - 6, dome_y - 20, 12, 1, RGB(154, 176, 198));
+    px_t top_lamp = sp_mix(sp_scale(st_col, 130), SP_WHITE, pulse * 3 / 4);
+    sp_ellipse_add(xm, dome_y - 26, 7, 6, sp_scale(st_col, pulse / 2));
+    sp_disc(xm, dome_y - 26, 2, top_lamp);
+    sp_px(xm, dome_y - 26, SP_WHITE);
+
+    /* Three warm illuminated habitat portholes in brass bezels */
+    px_t win_glow = unlocked ? RGB(255, 236, 148) : RGB(214, 166, 88);
+    px_t win_hi   = unlocked ? SP_WHITE           : RGB(255, 224, 142);
+    for (int k = -1; k <= 1; k++) {
+        int wx = xm + k * 12;
+        int wy = dome_y - 3 + (k == 0 ? -2 : 0);
+        sp_ellipse_add(wx, wy, 5, 5, sp_scale(win_glow, unlocked ? 90 : 45));
+        sp_disc(wx, wy, 4, RGB(146, 114, 52));
+        sp_disc(wx, wy, 3, win_glow);
+        sp_px(wx - 1, wy - 1, win_hi);
+    }
+
+    /* Central docking airlock hatch right behind the landing deck */
+    int hy = y - 8;
+    sp_rrect(xm - 7, hy - 5, 14, 11, 3, RGB(34, 44, 58));
+    if (unlocked) {
+        /* Open glowing green-cyan welcome airlock chamber */
+        sp_rrect(xm - 5, hy - 3, 10, 8, 2, RGB(36, 146, 108));
+        sp_rrect(xm - 3, hy - 2, 6, 6, 1, C_EXIT);
+        sp_fill_add(xm - 4, hy - 2, 8, 6, sp_scale(C_EXIT, pulse / 2));
+    } else {
+        /* Sealed amber lock hatch with hazard bars */
+        sp_rrect(xm - 5, hy - 3, 10, 8, 2, RGB(78, 52, 28));
+        sp_fill(xm - 4, hy - 1, 8, 2, C_LOCK);
+        sp_fill(xm - 4, hy + 2, 8, 1, C_LOCK);
+    }
+
+    /* Gentle rising exhaust air bubbles from habitat side vent */
+    for (int b = 0; b < 2; b++) {
+        float bf = fmodf(t * 0.85f + (float)b * 0.5f, 1.0f);
+        int bx = xa + 4 - (int)(bf * 3.0f);
+        int by = dome_y - 4 - (int)(bf * 18.0f);
+        sp_circle(bx, by, 1, C_BUB);
+    }
+}
+
 static void draw_world(const world_t *w)
 {
     game_t *g = G;
@@ -1097,15 +1308,19 @@ static void draw_world(const world_t *w)
         sp_disc(x1, y1, 2, col);
     }
 
-    /* the docking stations: steel stanchions, hazard stripes, glowing docking guides */
+    /* the docking stations & underwater habitat base */
     int pulse = (int)(256.0f * (0.6f + 0.4f * sp_sin(g->global_t * 6.0f)));
+    bool base_open = (divers_saved(g) >= g->n_core);
     for (int i = 0; i < g->n_pad; i++) {
         const pad_t *p = &g->pad[i];
-        if (p->x < vx0 - 40.0f || p->x > vx1 + 40.0f || p->y < vy0 - 10.0f || p->y > vy1 + 40.0f)
+        if (p->x < vx0 - 48.0f || p->x > vx1 + 48.0f || p->y < vy0 - 16.0f || p->y > vy1 + 60.0f)
             continue;
-        px_t col = p->kind == 'F' ? C_EXIT : p->kind == 'P' ? C_PAD : sp_th.bright;
+        px_t col = p->kind == 'F' ? (base_open ? C_EXIT : C_LOCK) : p->kind == 'P' ? C_PAD : sp_th.bright;
         int xa = WX(p->x - p->hw), xb = WX(p->x + p->hw), y = WY(p->y), xm = (xa + xb) / 2;
         int pw = xb - xa + 1;
+        /* Underwater research station dome rises behind the F docking pad */
+        if (p->kind == 'F')
+            draw_sea_base(xa, xb, y, base_open, pulse, g->global_t);
         /* soft tiered glowing docking guide column above pad */
         sp_fill_add(xa + 5, y - 16, pw - 10, 5, sp_scale(col, 8 + pulse / 32));
         sp_fill_add(xa + 4, y - 11, pw - 8, 5, sp_scale(col, 14 + pulse / 20));
@@ -1142,30 +1357,19 @@ static void draw_world(const world_t *w)
             sp_fill(xb - 5, y - 9, 2, 1, RGB(190, 150, 70));
             sp_fill(xb - 6, y - 5, 4, 1, C_PAD);
         }
-        if (y - 32 >= 54)                   /* not under the bars at the top */
-            sp_text_c(SP_F_S, xm + 1, y - 32, p->kind == 'F' ? "EXIT" : p->kind == 'P' ? "AIR" : "START", col);
+        int lbl_y = p->kind == 'F' ? (y - 54) : (y - 32);
+        if (lbl_y >= 56)                    /* not under the bars at the top */
+            sp_text_c(SP_F_S, xm + 1, lbl_y,
+                      p->kind == 'F' ? (base_open ? "SEA BASE" : "LOCKED") :
+                      p->kind == 'P' ? "AIR" : "START", col);
     }
 
-    /* shimmering iridescent pearls with soft radial halos */
+    /* stranded deep-sea divers waving for rescue */
     for (int i = 0; i < g->n_core; i++) {
         const core_t *co = &g->core[i];
-        if (co->got || co->x < vx0 - 14.0f || co->x > vx1 + 14.0f || co->y < vy0 - 14.0f || co->y > vy1 + 14.0f)
+        if (co->got || co->x < vx0 - 20.0f || co->x > vx1 + 20.0f || co->y < vy0 - 20.0f || co->y > vy1 + 20.0f)
             continue;
-        float ph = g->global_t * 2.8f + (float)i * 1.7f;
-        int x = WX(co->x), y = WY(co->y) + (int)(sp_sin(ph) * 2.2f);
-        int gl = 140 + (int)(90.0f * sp_sin(ph * 1.3f));
-        sp_ellipse_add(x, y, 9, 9, sp_scale(RGB(74, 58, 104), gl));
-        sp_ellipse_add(x, y, 6, 6, sp_scale(RGB(110, 160, 190), gl / 2));
-        sp_circle(x, y, 6, RGB(150, 218, 242));
-        sp_disc(x, y, 4, RGB(214, 178, 230));
-        sp_disc(x, y, 3, C_CORE);
-        sp_fill(x - 2, y - 2, 2, 2, SP_WHITE);
-        sp_px(x - 4, y - 4, SP_WHITE);
-        /* rotating star glint */
-        if (sp_sin(ph * 2.1f) > 0.35f) {
-            sp_px_add(x - 4, y - 3, RGB(180, 220, 255));
-            sp_px_add(x - 3, y - 4, RGB(180, 220, 255));
-        }
+        draw_diver(WX(co->x), WY(co->y), g->global_t, i);
     }
 }
 
@@ -1331,18 +1535,28 @@ static void draw_minimap(void)
             c = c2;
         }
     }
-    for (int i = 0; i < g->n_core; i++)
-        if (!g->core[i].got)
-            sp_fill(MX + (int)(g->core[i].x * ms) - 1, MY + (int)(g->core[i].y * ms) - 1, 2, 2, C_CORE);
+    bool base_open = (divers_saved(g) >= g->n_core);
+    bool sos_blink = ((int)(g->global_t * 5.0f) & 1) != 0;
+    for (int i = 0; i < g->n_core; i++) {
+        if (!g->core[i].got) {
+            int dx = MX + (int)(g->core[i].x * ms);
+            int dy = MY + (int)(g->core[i].y * ms);
+            sp_fill(dx - 1, dy - 1, 2, 2, C_CORE);
+            if (sos_blink) sp_px(dx, dy, SP_WHITE);
+        }
+    }
     for (int i = 0; i < g->n_pad; i++) {
         const pad_t *p = &g->pad[i];
         int x = MX + (int)(p->x * ms), y = MY + (int)(p->y * ms);
         if (p->kind == 'F') {
-            float ping = g->global_t * 1.15f;
-            ping -= floorf(ping);
-            sp_circle_add(x, y - 1, 2 + (int)(ping * 7.0f), sp_scale(C_EXIT, (int)((1.0f - ping) * 240.0f)));
-            sp_fill(x - 2, y - 1, 5, 2, C_EXIT);
-            sp_px(x, y - 1, SP_WHITE);
+            px_t fc = base_open ? C_EXIT : C_LOCK;
+            if (base_open) {
+                float ping = g->global_t * 1.15f;
+                ping -= floorf(ping);
+                sp_circle_add(x, y - 1, 2 + (int)(ping * 7.0f), sp_scale(fc, (int)((1.0f - ping) * 240.0f)));
+            }
+            sp_fill(x - 2, y - 2, 5, 3, fc);
+            sp_px(x, y - 2, SP_WHITE);
         } else {
             sp_fill(x - 1, y, 3, 1, p->kind == 'P' ? C_PAD : sp_th.bright);
         }
@@ -1401,16 +1615,16 @@ static void draw(void)
 
     draw_minimap();
 
-    /* the top: score, time, cave; air and hull under it */
+    /* the top: score, rescued divers, cave; air and hull under it */
     sp_dim_rect(0, 0, SP_W, 54, 105);
     sp_fill(0, 54, SP_W, 1, sp_scale(sp_th.accent, 80));
-    char sc[16], tm[16], se[16];
+    char sc[16], dv[16], se[16];
     int32_t pts = g->bank + (int32_t)floorf(g->score);
-    int tenths = (int)(g->run_time * 10.0f);
+    int saved = divers_saved(g);
     snprintf(sc, sizeof sc, "%ld", (long)pts);
-    snprintf(tm, sizeof tm, "%d.%ds", tenths / 10, tenths % 10);
+    snprintf(dv, sizeof dv, "%d/%d", saved, g->n_core);
     snprintf(se, sizeof se, "%d/3", g->sector + 1);
-    sp_hud_row("SCORE", sc, "TIME", tm, "CAVE", se);
+    sp_hud_row("SCORE", sc, "DIVERS", dv, "CAVE", se);
     sp_text(SP_F_S, 20, 41, "AIR", SP_TEXT);
     sp_bar(42, 43, 70, 5, g->fuel / 100.0f, g->fuel < 20.0f && ((int)(g->global_t * 6.0f) & 1) ? SP_RED : C_BUB);
     sp_text(SP_F_S, 122, 41, "HULL", SP_TEXT);
@@ -1419,10 +1633,9 @@ static void draw(void)
     if (g->state == CLEARED) {
         int x = 34, y = 84;
         sp_panel(x, y, 172, 104, C_EXIT);
-        sp_text_c(SP_F_M, SP_W / 2, y + 5, g->sector >= 2 ? "ALL CAVES CLEAR" : "SURFACED!", C_EXIT);
-        const char *lab[4] = { "CLEAR", "TIME", "AIR", "PEARLS" };
+        sp_text_c(SP_F_M, SP_W / 2, y + 5, g->sector >= 2 ? "ALL DIVERS SAVED!" : "BASE REACHED!", C_EXIT);
+        const char *lab[4] = { "BASE", "TIME", "AIR", "DIVERS" };
         char val[4][16];
-        tenths = (int)(g->run_time * 10.0f);
         snprintf(val[0], 16, "+1500");
         snprintf(val[1], 16, "+%d", g->bonus_time);
         snprintf(val[2], 16, "+%d", g->bonus_fuel);
@@ -1533,18 +1746,19 @@ static void icon(int cx, int cy, float t)
     sp_ellipse_add(cx + 9, cy + 27, 6, 5, sp_scale(w->bulb, 60 + (int)(30.0f * sp_sin(t * 3.0f))));
     sp_disc(cx + 9, cy + 27, 2, w->bulb);
     sp_px(cx + 8, cy + 26, SP_WHITE);
-    /* docking station */
+    /* Illuminated underwater research base on the left rocky ledge */
     int pulse = (int)(256.0f * (0.6f + 0.4f * sp_sin(t * 6.0f)));
-    sp_fill_add(cx - 86, cy + 12, 32, 13, sp_scale(C_PAD, 18 + pulse / 18));
-    sp_bevel(cx - 90, cy + 26, 40, 4, RGB(104, 124, 142), 70);
-    sp_fill(cx - 90, cy + 25, 40, 2, C_PAD);
-    sp_fill(cx - 90, cy + 17, 2, 8, RGB(130, 148, 168));
-    sp_fill(cx - 52, cy + 17, 2, 8, RGB(130, 148, 168));
-    px_t lamp = sp_mix(sp_scale(C_PAD, 120), SP_WHITE, pulse * 3 / 4);
-    sp_ellipse_add(cx - 89, cy + 16, 5, 4, sp_scale(C_PAD, pulse / 3));
-    sp_ellipse_add(cx - 51, cy + 16, 5, 4, sp_scale(C_PAD, pulse / 3));
-    sp_disc(cx - 89, cy + 16, 2, lamp);
-    sp_disc(cx - 51, cy + 16, 2, lamp);
+    draw_sea_base(cx - 88, cx - 50, cy + 26, true, pulse, t);
+    sp_fill_add(cx - 84, cy + 12, 30, 13, sp_scale(C_EXIT, 18 + pulse / 18));
+    sp_bevel(cx - 88, cy + 26, 39, 4, RGB(104, 124, 142), 70);
+    sp_fill(cx - 88, cy + 25, 39, 2, C_EXIT);
+    sp_fill(cx - 88, cy + 17, 2, 8, RGB(130, 148, 168));
+    sp_fill(cx - 51, cy + 17, 2, 8, RGB(130, 148, 168));
+    px_t lamp = sp_mix(sp_scale(C_EXIT, 120), SP_WHITE, pulse * 3 / 4);
+    sp_ellipse_add(cx - 87, cy + 16, 5, 4, sp_scale(C_EXIT, pulse / 3));
+    sp_ellipse_add(cx - 50, cy + 16, 5, 4, sp_scale(C_EXIT, pulse / 3));
+    sp_disc(cx - 87, cy + 16, 2, lamp);
+    sp_disc(cx - 50, cy + 16, 2, lamp);
     /* jellyfish barrier */
     float cyc = t / 2.4f;
     cyc -= floorf(cyc);
@@ -1554,17 +1768,13 @@ static void icon(int cx, int cy, float t)
             sting(cx + 78, jy - 15, jx, jy, (uint32_t)(t * 20.0f) + (uint32_t)k);
         jelly(jx, jy, cyc < 0.48f ? 2 : 0, t * 3.0f + (float)k);
     }
-    /* iridescent pearl */
-    int kx = cx + 38, ky = cy - 8 + (int)(sp_sin(t * 2.8f) * 2.0f);
-    sp_ellipse_add(kx, ky, 9, 9, RGB(58, 46, 82));
-    sp_circle(kx, ky, 6, RGB(150, 218, 242));
-    sp_disc(kx, ky, 3, C_CORE);
-    sp_fill(kx - 2, ky - 2, 2, 2, SP_WHITE);
-    /* the bathyscaphe climbing gently with rising bubbles */
+    /* stranded waving rescue diver calling the submarine */
+    draw_diver(cx + 40, cy - 4, t, 2);
+    /* the bathyscaphe gliding toward the stranded diver with rising bubbles */
     float bob = sp_sin(t * 2.2f);
-    float sx = (float)cx - 26.0f + sp_sin(t * 0.9f) * 8.0f, sy = (float)cy + bob * 5.0f;
+    float sx = (float)cx - 10.0f + sp_sin(t * 0.9f) * 8.0f, sy = (float)cy + bob * 5.0f;
     bool up = sp_cos(t * 2.2f) < 0.35f;
-    float ang = UP_ANG + 0.85f + sp_sin(t * 0.9f) * 0.2f;
+    float ang = UP_ANG + 0.95f + sp_sin(t * 0.9f) * 0.18f;
     if (up)
         for (int k = 0; k < 4; k++) {
             float f = fmodf(t * 1.8f + (float)k * 0.25f, 1.0f);
@@ -1640,9 +1850,9 @@ static void mascot(int x, int y, float t)
 }
 
 const sp_game_t game_cavex = {
-    .name = "ABYSS DIVER", .sub = "SUBMARINE CAVE DIVE",
+    .name = "ABYSS DIVER", .sub = "DEEP SEA DIVER RESCUE",
     .pal = pal, .ui = SP_UI_ROUND, .song = &song,
-    .help = { "LEFT/RIGHT: TURN THE SUB", "B OR UP: PROPELLER", "DOCK SOFTLY, FIND THE EXIT" },
+    .help = { "LEFT/RIGHT: TURN   B/UP: THRUST", "RESCUE ALL DIVERS IN EACH CAVE", "DOCK AT SEA BASE TO DELIVER" },
     .unit = "", .decimals = 0,
     .start = start, .update = update, .draw = draw, .score = score,
     .verdict = verdict, .icon = icon, .mascot = mascot,

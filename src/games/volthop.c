@@ -51,8 +51,8 @@ typedef struct {
 } cfg_t;
 
 static const cfg_t cfgs[3] = {
-    { 0.72f, 1.55f, 1.00f, 2.3f, 3.1f, 0.11f, 2, 15, 132, { 256, 256, 256 }, { 0, 0, 0 } },      /* a spring day */
-    { 1.02f, 2.05f, 1.32f, 2.0f, 2.7f, 0.16f, 3, 24, 146, { 262, 190, 150 }, { 14, 0, 18 } },    /* sunset */
+    { 0.40f, 1.05f, 0.68f, 2.8f, 3.6f, 0.08f, 2, 15, 132, { 256, 256, 256 }, { 0, 0, 0 } },      /* a spring day (relaxed) */
+    { 0.92f, 1.90f, 1.22f, 2.1f, 2.8f, 0.15f, 3, 24, 146, { 262, 190, 150 }, { 14, 0, 18 } },    /* sunset */
     { 1.35f, 2.60f, 1.65f, 1.8f, 2.4f, 0.21f, 4, 34, 158, { 96, 128, 178 }, { 0, 6, 34 } },      /* moonlight */
 };
 
@@ -555,7 +555,8 @@ static void update_lanes(float dt)
                 else if (l->dir < 0 && l->x[i] + l->len < -4) l->x[i] += span;
             }
         } else if (l->type == L_RAIL) {
-            const float warn_dur = 0.95f, blast_dur = 0.34f;
+            const float warn_dur = (cfg == &cfgs[0]) ? 1.30f : 0.95f;
+            const float blast_dur = 0.34f;
             l->timer += dt;
             if (l->timer >= l->period) {
                 l->timer -= l->period;
@@ -662,8 +663,9 @@ static bool update(const sp_in_t *in, float dt)
     lane_t *cl = lane_at(rnd_i(pl.row));
     if (cl) {
         if (cl->type == L_ROAD) {
+            float rpad = (cfg == &cfgs[0]) ? 0.18f : 0.26f;
             for (int i = 0; i < cl->n; i++)
-                if (pc + 0.26f > cl->x[i] && pc - 0.26f < cl->x[i] + cl->len) {
+                if (pc + rpad > cl->x[i] && pc - rpad < cl->x[i] + cl->len) {
                     die(W_TRACTOR);
                     return true;
                 }
@@ -671,9 +673,10 @@ static bool update(const sp_in_t *in, float dt)
             die(W_TRAIN);
             return true;
         } else if (cl->type == L_RIVER && !pl.hopping) {
+            float lpad = (cfg == &cfgs[0]) ? 0.28f : 0.16f;
             bool on = false;
             for (int i = 0; i < cl->n; i++)
-                if (pc >= cl->x[i] - 0.16f && pc <= cl->x[i] + cl->len + 0.16f) {
+                if (pc >= cl->x[i] - lpad && pc <= cl->x[i] + cl->len + lpad) {
                     on = true;
                     break;
                 }

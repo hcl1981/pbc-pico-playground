@@ -50,7 +50,8 @@ static bolt_t bolts[MAXBOLT];
 static int8_t cmap[2 * RADIUS + 1][2 * RADIUS + 1];
 
 static int state, level, wins, matchno, result;     /* result: 0 lost, 1 draw */
-static int cur, sel;
+static int cur, cur2, sel;
+static int mp_role = -1, mp_winner;                 /* -1 solo, 0 host(P1), 1 join(P2) */
 static int cnt_p, cnt_a;
 static float gtime, timer, intro, shake, flash_a;
 static px_t flash_col;
@@ -114,6 +115,7 @@ static void build_board(void)
     set_owner(0, -RADIUS, 2); set_owner(RADIUS, 0, 2); set_owner(-RADIUS, RADIUS, 2);
     sel = -1;
     cur = cell_at(0, RADIUS);
+    cur2 = cell_at(0, -RADIUS);
     cnt_p = cnt_a = 3;
 }
 
@@ -324,6 +326,24 @@ static void finish_match(void)
     int p, a, e;
     count_pieces(&p, &a, &e);
     sel = -1;
+    if (mp_role >= 0) {
+        mp_winner = p > a ? 1 : a > p ? 2 : 0;
+        result = mp_winner == 0;
+        state = ST_END;
+        timer = 2.6f;
+        bool i_won = (mp_winner == 1 && mp_role == 0) || (mp_winner == 2 && mp_role == 1);
+        if (i_won) {
+            static const uint16_t f[4] = { 392, 523, 659, 1047 };
+            for (int i = 0; i < 4; i++) {
+                sp_sweep(f[i] * 3u / 4u, f[i], 30);
+                sp_tone(f[i], 50);
+            }
+        } else {
+            for (unsigned i = 0; i < 9; i++)
+                sp_sweep(330 - i * 24, 250 - i * 20, 45);
+        }
+        return;
+    }
     if (p > a) {
         wins++;
         state = ST_WON;
@@ -418,6 +438,8 @@ static void execute_move(int from, int to, bool jump, int player)
 /* ---- the frame's calls ------------------------------------------------------ */
 static void start(int mode)
 {
+    mp_role = -1;
+    mp_winner = 0;
     level = mode + 1;
     look_now = sp_clampi(mode, 0, 2);
     jagmul = mode == SP_NORMAL ? 2 : mode == SP_FAST ? 3 : 4;
@@ -449,7 +471,50 @@ static void start(int mode)
     snd_pick();
 }
 
-static bool update(const sp_in_t *in, float dt)
+static void start_mp(int mode, int role, uint32_t seed)
+{
+    (void)seed;
+    start(mode);
+    mp_role = role;
+    mp_winner = 0;
+}
+
+static void step_human_turn(const sp_in_t *in, int *cursor, int owner)
+{
+    static const uint32_t dirs[4] = { SP_UP, SP_DOWN, SP_LEFT, SP_RIGHT };
+    for (int k = 0; k < 4; k++)
+        if (in->repeat & dirs[k]) {
+            int n = nav(*cursor, dirs[k]);
+            if (n != *cursor) { *cursor = n; sp_sweep(900, 1300, 14); }
+            intro = 0;
+        }
+    if (in->pressed & SP_A) {
+        if (sel >= 0) sp_sweep(640, 400, 40);
+        sel = -1;
+        intro = 0;
+    }
+    if (in->pressed & (SP_B | SP_C)) {
+        cell_t *c = &cells[*cursor];
+        intro = 0;
+        if (c->owner == owner) {
+            sel = sel == *cursor ? -1 : *cursor;
+            snd_pick();
+        } else if (sel >= 0 && c->owner == 0) {
+            int d = hex_dist(&cells[sel], c);
+            if (d == 1 || d == 2) {
+                int from = sel;
+                sel = -1;
+                execute_move(from, *cursor, d == 2, owner);
+            } else {
+                sp_sweep(190, 120, 50);
+            }
+        } else {
+            sp_sweep(190, 120, 50);
+        }
+    }
+}
+
+static bool update_mp(const sp_in_t *p1, const sp_in_t *p2, float dt)
 {
     if (!cells || !mv || !sparks || !motes)
         return false;
@@ -483,47 +548,20 @@ static bool update(const sp_in_t *in, float dt)
     }
 
     switch (state) {
-    case ST_PLAYER: {
-        static const uint32_t dirs[4] = { SP_UP, SP_DOWN, SP_LEFT, SP_RIGHT };
-        for (int k = 0; k < 4; k++)
-            if (in->repeat & dirs[k]) {
-                int n = nav(cur, dirs[k]);
-                if (n != cur) { cur = n; sp_sweep(900, 1300, 14); }
-                intro = 0;
-            }
-        if (in->pressed & SP_A) {
-            if (sel >= 0) sp_sweep(640, 400, 40);
-            sel = -1;
-            intro = 0;
-        }
-        if (in->pressed & (SP_B | SP_C)) {
-            cell_t *c = &cells[cur];
-            intro = 0;
-            if (c->owner == 1) {
-                sel = sel == cur ? -1 : cur;
-                snd_pick();
-            } else if (sel >= 0 && c->owner == 0) {
-                int d = hex_dist(&cells[sel], c);
-                if (d == 1 || d == 2) {
-                    int from = sel;
-                    sel = -1;
-                    execute_move(from, cur, d == 2, 1);
-                } else {
-                    sp_sweep(190, 120, 50);
-                }
-            } else {
-                sp_sweep(190, 120, 50);
-            }
-        }
+    case ST_PLAYER:
+        step_human_turn(p1, &cur, 1);
         break;
-    }
     case ST_AI:
-        timer -= dt;
-        if (ai_think() && timer <= 0) {
-            if (ai_best >= 0)
-                execute_move(mv[ai_best].from, mv[ai_best].to, mv[ai_best].jump, 2);
-            else
-                check_end_or_advance(2);
+        if (mp_role >= 0) {
+            step_human_turn(p2, &cur2, 2);
+        } else {
+            timer -= dt;
+            if (ai_think() && timer <= 0) {
+                if (ai_best >= 0)
+                    execute_move(mv[ai_best].from, mv[ai_best].to, mv[ai_best].jump, 2);
+                else
+                    check_end_or_advance(2);
+            }
         }
         break;
     case ST_WON:
@@ -544,6 +582,12 @@ static bool update(const sp_in_t *in, float dt)
         break;
     }
     return true;
+}
+
+static bool update(const sp_in_t *in, float dt)
+{
+    static const sp_in_t zero;
+    return update_mp(in, &zero, dt);
 }
 
 /* ---- drawing: Dark-Field Fluorescence Microscopy ----------------------------- */
@@ -818,18 +862,19 @@ static void draw(void)
     }
 
     /* luminous optical cursor reticle */
-    if (state == ST_PLAYER) {
-        const cell_t *c = &cells[cur];
+    if (state == ST_PLAYER || (mp_role >= 0 && state == ST_AI)) {
+        const cell_t *c = &cells[state == ST_PLAYER ? cur : cur2];
+        px_t ccol = state == ST_PLAYER ? lk->cursor : C_AI;
         float pr = HEXR * 1.06f + sp_sin(gtime * 7) * 0.8f;
-        sp_circle_add(c->x + sx, c->y + sy, (int)pr, sp_scale(lk->cursor, 52));
+        sp_circle_add(c->x + sx, c->y + sy, (int)pr, sp_scale(ccol, 52));
         hex_pts(xy, c->x + sx, c->y + sy, pr);
         for (int k = 0; k < 6; k++) {
             int x0 = xy[2 * k], y0 = xy[2 * k + 1];
             int x1 = xy[2 * ((k + 1) % 6)], y1 = xy[2 * ((k + 1) % 6) + 1];
             int ax = x0 + (x1 - x0) * 3 / 10, ay = y0 + (y1 - y0) * 3 / 10;
             int bx = x1 + (x0 - x1) * 3 / 10, by = y1 + (y0 - y1) * 3 / 10;
-            sp_line(x0, y0, ax, ay, lk->cursor);
-            sp_line(x1, y1, bx, by, lk->cursor);
+            sp_line(x0, y0, ax, ay, ccol);
+            sp_line(x1, y1, bx, by, ccol);
         }
     }
 
@@ -861,8 +906,11 @@ static void draw(void)
     char v1[8], v2[8];
     strcpy(v1, sp_fmt("%d", cnt_p));
     strcpy(v2, sp_fmt("%d", cnt_a));
-    sp_hud_row("YOU", v1, "RIVAL", v2, "WINS", sp_fmt("%d", wins));
-    /* mini fluorescent icons inside YOU & RIVAL HUD boxes */
+    if (mp_role >= 0)
+        sp_hud_row("P1", v1, "P2", v2, "TURN", state == ST_PLAYER ? "P1" : "P2");
+    else
+        sp_hud_row("YOU", v1, "RIVAL", v2, "WINS", sp_fmt("%d", wins));
+    /* mini fluorescent icons inside P1 & P2 HUD boxes */
     sp_disc_add(70, 30, 6, sp_scale(lk->halo[0], 110));
     sp_disc(70, 30, 4, lk->body[0]); sp_disc(70, 30, 2, lk->core[0]); sp_px(69, 28, SP_WHITE);
     sp_disc_add(140, 30, 6, sp_scale(lk->halo[1], 110));
@@ -871,7 +919,12 @@ static void draw(void)
     sp_px(140, 25, lk->body[1]); sp_px(140, 35, lk->body[1]);
     sp_px(140, 30, SP_WHITE);
 
-    if (state == ST_PLAYER)
+    if (mp_role >= 0 && (state == ST_PLAYER || state == ST_AI)) {
+        bool mine = (state == ST_PLAYER && mp_role == 0) || (state == ST_AI && mp_role == 1);
+        px_t tc = state == ST_PLAYER ? sp_th.accent : C_AI;
+        if (mine) pill(248, sel >= 0 ? "CYAN = SPLIT - GOLD = LEAP" : "YOUR TURN - PICK A CELL", tc);
+        else      pill(248, state == ST_PLAYER ? "P1 THINKING..." : "P2 THINKING...", tc);
+    } else if (state == ST_PLAYER)
         pill(248, sel >= 0 ? "CYAN = SPLIT - GOLD = LEAP" : "YOUR TURN - PICK A CELL", sp_th.accent);
     else if (state == ST_AI)
         pill(248, "PATHOGEN EXPANDING...", C_AI);
@@ -889,17 +942,37 @@ static void draw(void)
         sp_banner(SP_W / 2, 122, "COLONY SECURED", SP_GREEN);
         sp_banner(SP_W / 2, 147, sp_fmt("VICTORY %d : %d", cnt_p, cnt_a), SP_TEXT);
     } else if (state == ST_END) {
-        sp_banner(SP_W / 2, 122, result ? "STALEMATE" : "OVERRUN", result ? SP_GOLD : SP_RED);
+        if (mp_role >= 0) {
+            bool i_won = (mp_winner == 1 && mp_role == 0) || (mp_winner == 2 && mp_role == 1);
+            sp_banner(SP_W / 2, 122, mp_winner == 0 ? "STALEMATE" : i_won ? "YOU WIN!" : (mp_winner == 1 ? "P1 WINS!" : "P2 WINS!"),
+                      mp_winner == 0 ? SP_GOLD : i_won ? SP_GREEN : C_AI);
+        } else {
+            sp_banner(SP_W / 2, 122, result ? "STALEMATE" : "OVERRUN", result ? SP_GOLD : SP_RED);
+        }
         sp_banner(SP_W / 2, 147, sp_fmt("%d : %d", cnt_p, cnt_a), SP_TEXT);
     } else if (intro > 0) {
-        sp_banner(SP_W / 2, 122, sp_fmt("CULTURE %d", matchno), sp_th.bright);
-        sp_banner(SP_W / 2, 147, level == 1 ? "PASSIVE STRAIN" : level == 2 ? "ADAPTIVE STRAIN" : "VIRULENT STRAIN", C_AI);
+        if (mp_role >= 0) {
+            sp_banner(SP_W / 2, 122, "2P LINK DUEL", sp_th.bright);
+            sp_banner(SP_W / 2, 147, mp_role == 0 ? "YOU ARE P1 (EMERALD)" : "YOU ARE P2 (CRIMSON)",
+                      mp_role == 0 ? sp_th.accent : C_AI);
+        } else {
+            sp_banner(SP_W / 2, 122, sp_fmt("CULTURE %d", matchno), sp_th.bright);
+            sp_banner(SP_W / 2, 147, level == 1 ? "PASSIVE STRAIN" : level == 2 ? "ADAPTIVE STRAIN" : "VIRULENT STRAIN", C_AI);
+        }
     }
 }
 
-static int32_t score(void) { return wins; }
+static int32_t score(void) { return mp_role >= 0 ? (mp_role == 0 ? cnt_p : cnt_a) : wins; }
 
-static const char *verdict(void) { return result ? "STALEMATE" : "CULTURE LOST"; }
+static const char *verdict(void)
+{
+    if (mp_role >= 0) {
+        if (mp_winner == 0) return "STALEMATE";
+        bool i_won = (mp_winner == 1 && mp_role == 0) || (mp_winner == 2 && mp_role == 1);
+        return i_won ? "YOU WIN!" : (mp_winner == 1 ? "P1 WINS!" : "P2 WINS!");
+    }
+    return result ? "STALEMATE" : "CULTURE LOST";
+}
 
 /* ---- the world ----------------------------------------------------------------- */
 static const sp_pal_t pal[3] = {
@@ -1010,6 +1083,18 @@ const sp_game_t game_conquerx = {
     .unit = " WINS", .decimals = 0,
     .start = start, .update = update, .draw = draw, .score = score,
     .verdict = verdict, .icon = icon, .mascot = mascot,
+};
+
+const sp_game_t game_conquerx_vs = {
+    .name = "GERM WARS VS", .sub = "2P BIOLAB COLONY DUEL",
+    .pal = pal, .ui = SP_UI_ROUND, .song = &song,
+    .help = { "STICK: CURSOR  A: CANCEL", "B: PICK CELL, THEN TARGET", "1 HEX: SPLIT   2 HEX: LEAP" },
+    .unit = " CELLS", .decimals = 0,
+    .start = start, .update = update, .draw = draw, .score = score,
+    .verdict = verdict, .icon = icon, .mascot = NULL,
+    .modes = { "TEAL", "INDIGO", "HAZARD" },
+    .start_mp = start_mp, .update_mp = update_mp,
+    .mp_only = true,
 };
 
 #ifdef SP_HOST

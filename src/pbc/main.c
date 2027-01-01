@@ -124,6 +124,9 @@ int main(void)
     led(PBC_PIN_LED_RED, false);
     pbc_input_init();
     pbc_display_init();
+    /* a serial port on USB, only so that a new firmware gets in without the BOOT
+     * button: initialize BEFORE sp_tick so usblink's PHY override is never reset */
+    stdio_usb_init();
 
     int back = 0;
     sp_fb = fb[back];
@@ -141,9 +144,6 @@ int main(void)
         sleep_ms(12);
     }
     pbc_audio_init();
-    /* a serial port on USB, only so that a new firmware gets in without the BOOT
-     * button: opening it at 1200 baud restarts the board as the BOOTSEL drive */
-    stdio_usb_init();
 
     uint64_t last = time_us_64();
     for (;;) {

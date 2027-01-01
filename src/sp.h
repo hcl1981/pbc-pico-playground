@@ -1,4 +1,4 @@
-/* sp.h -- PICO PLAYGROUND on the PicoBoy Color Plus: what the games and the frame share.
+/* sp.h -- SPARKADE WORLDS on the PicoBoy Color Plus: what the games and the frame share.
  *
  * The nineteen games of SPARKADE, each in a world of its own: its own
  * colours, figures, boxes, sounds and music (see WELTEN.md). The rules of
@@ -319,10 +319,20 @@ typedef struct {
      * within about 40 x 60 pixels, t = seconds. Its own colours only, no
      * use of sp_th. NULL: not in the parade. */
     void (*mascot)(int x, int y, float t);
+    /* Optional 2-player USB-C link support (all zero/NULL for 1P-only games).
+     * `modes` overrides NORMAL/FAST/EXTREME labels in the launcher.
+     * `start_mp(mode, role, seed)`: role = -1 (1P vs CPU), 0 (2P Host/P1), 1 (2P Join/P2).
+     * `update_mp(p1, p2, dt)`: deterministic lockstep step receiving both players' inputs. */
+    const char *modes[3];
+    void (*start_mp)(int mode, int role, uint32_t seed);
+    bool (*update_mp)(const sp_in_t *p1, const sp_in_t *p2, float dt);
+    bool mp_only;               /* true: 2P USB Link only (no 1P vs CPU option in picker) */
 } sp_game_t;
 
 extern const sp_game_t *const sp_games[];
 extern const int sp_game_count;
+extern const sp_game_t *const sp_mp_games[];
+extern const int sp_mp_game_count;
 
 /* ---- the frame (pbc/main.c and tools/host.c call these) --------------------- */
 void sp_init(void);

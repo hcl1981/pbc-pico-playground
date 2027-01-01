@@ -36,13 +36,13 @@ typedef struct {
 } cfg_t;
 
 static const cfg_t CFG[3] = {
-    { 8.5f, 16.5f, 0.14f, 3.9f, 6.4f, 0.35f, 0.011f, 136, 2.4f, 16, 100,
+    { 6.2f, 13.8f, 0.28f, 4.5f, 7.2f, 0.36f, 0.010f, 136, 2.4f, 16, 100,
       { 96, 66, 28 }, { 78, 52, 22 }, { 38, 22, 10 }, { 138, 98, 48 },       /* calm dark antique bronze shaft */
       { 122, 132, 152 }, { 255, 208, 78 }, { 255, 214, 120 } },              /* bright steel gear + gold rim */
-    { 11.2f, 21.0f, 0.19f, 4.5f, 5.8f, 0.72f, 0.015f, 148, 3.4f, 24, 114,
+    { 9.8f, 19.5f, 0.17f, 4.6f, 6.2f, 0.60f, 0.014f, 148, 3.4f, 24, 114,
       { 92, 40, 24 }, { 72, 30, 18 }, { 34, 14, 8 }, { 142, 76, 46 },        /* calm smoked dark copper shaft */
       { 130, 126, 142 }, { 255, 194, 82 }, { 255, 240, 170 } },              /* silver-iron gear + amber rim */
-    { 14.0f, 26.0f, 0.24f, 5.1f, 5.3f, 1.15f, 0.019f, 160, 4.4f, 34, 130,
+    { 13.8f, 25.5f, 0.24f, 5.1f, 5.3f, 1.12f, 0.019f, 160, 4.4f, 34, 130,
       { 34, 72, 62 }, { 26, 56, 48 }, { 10, 26, 22 }, { 70, 124, 104 },      /* calm deep patina verdigris shaft */
       { 214, 124, 54 }, { 255, 226, 132 }, { 255, 190, 90 } },               /* burnished copper gear + pale gold rim */
 };
@@ -102,11 +102,16 @@ static void spawn_gate(float z)
         g->focus = 0.0f;
         g->id = next_id++;
         g->z = z;
-        g->kind = (uint8_t)sp_rnd(5);
+        /* In NORMAL mode, ease in for the first few wheels, then ramp rotation & narrow slits up */
+        int n_kinds = (mode_now == 0 && cleared < 5) ? 4 : 5;
+        g->kind = (uint8_t)sp_rnd(n_kinds);
         g->ang = sp_rndf() * SP_TAU;
         float dir = sp_rndf() < 0.5f ? 1.0f : -1.0f;
-        float turn = sp_rndf() < 0.65f ? 1.0f : 0.0f;
-        g->rot = turn * cfg->rot * (0.65f + sp_rndf() * 0.7f) * dir;
+        float prog = sp_clampf((float)cleared / 18.0f, 0.0f, 1.0f);
+        float turn_p = (mode_now == 0) ? (g->id <= 3 ? 0.0f : sp_lerp(0.42f, 0.70f, prog)) : 0.65f;
+        float rot_mul = (mode_now == 0) ? sp_lerp(0.45f, 1.15f, prog) : 1.0f;
+        float turn = sp_rndf() < turn_p ? 1.0f : 0.0f;
+        g->rot = turn * cfg->rot * rot_mul * (0.65f + sp_rndf() * 0.7f) * dir;
         return;
     }
 }
@@ -248,10 +253,11 @@ static bool update(const sp_in_t *in, float dt)
 
         if (!g->cleared && prev >= Z_PLAYER && g->z < Z_PLAYER) {
             const kind_t *k = &KIND[g->kind];
+            float pad = (mode_now == 0) ? 0.115f : PAD_ANG;
             bool hit = false;
             for (int a = 0; a < k->n; a++) {
                 float rel = norm_ang(me - (g->ang + k->a[a][0]));
-                if (rel > PAD_ANG && rel < k->a[a][1] - PAD_ANG) {
+                if (rel > pad && rel < k->a[a][1] - pad) {
                     hit = true;
                     break;
                 }
@@ -280,7 +286,9 @@ static bool update(const sp_in_t *in, float dt)
             g->on = 0;
     }
     if (farthest < Z_FAR + 2) {
-        float sp = cfg->spacing * (0.95f + speed / cfg->base * 0.16f);
+        float sp = (mode_now == 0)
+            ? sp_lerp(7.4f, 6.4f, sp_clampf((speed - cfg->base) / (cfg->max - cfg->base), 0.0f, 1.0f))
+            : cfg->spacing * (0.95f + speed / cfg->base * 0.16f);
         spawn_gate(fmaxf(Z_FAR, farthest + sp));
     }
     /* smooth, snappy cross-fade of focus lights onto the next active gear */

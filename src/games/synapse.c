@@ -62,7 +62,7 @@ static const pad_t PADS6[6] = {
 #define COL_OK   RGB(120, 255, 150)
 #define COL_TURN RGB(255, 240, 170)
 
-enum { ST_WATCH, ST_INPUT, ST_SUCCESS, ST_FAIL };
+enum { ST_WATCH, ST_INPUT, ST_SUCCESS, ST_FAIL, ST_MP_REPEAT, ST_MP_EXTEND, ST_MP_SWITCH, ST_MP_ROUND_END };
 
 typedef struct { float x, y, vx, vy, life; px_t col; uint8_t size; } spark_t;
 typedef struct { float r, max_r, life; px_t col; } ring_t;
@@ -73,6 +73,15 @@ static const diff_t *D;
 static int mode_i;
 static const pad_t *pads;
 static int n_pads;
+
+/* 2P USB Link duel state (mp_vs == false for 1P FROG CHOIR) */
+static bool mp_vs;
+static int mp_role = -1;            /* -1 = host test CPU, 0 = P1, 1 = P2 */
+static int mp_active;               /* 0 = P1's turn, 1 = P2's turn */
+static int mp_wins[2];              /* Best of 3 (first to 2 wins) */
+static int mp_round;
+static int mp_winner;               /* 0 = none, 1 = P1, 2 = P2 */
+static float mp_ai_t;               /* deterministic CPU delay when mp_role < 0 */
 
 static uint8_t seq[MAX_SEQ];
 static int seq_len, completed;
@@ -278,7 +287,61 @@ static void pad_input(int idx)
     }
 }
 
-static void start(int mode)
+static void mp_update_banner(void)
+{
+    bool mine = (mp_role < 0) ? (mp_active == 0) : (mp_active == mp_role);
+    const char *who = mp_active == 0 ? "P1" : (mp_role < 0 ? "CPU" : "P2");
+    if (state == ST_MP_REPEAT) {
+        if (mine) set_banner(sp_fmt("YOUR TURN - REPEAT %d", seq_len), COL_TURN);
+        else      set_banner(sp_fmt("%s REPEATING %d...", who, seq_len), sp_th.accent);
+    } else if (state == ST_MP_EXTEND) {
+        if (mine) set_banner(seq_len == 0 ? "YOUR TURN - PICK 1ST FROG" : "NOW ADD +1 FROG!", COL_OK);
+        else      set_banner(sp_fmt("%s ADDING +1 FROG...", who), sp_th.accent);
+    }
+}
+
+static void mp_begin_round(void)
+{
+    seq_len = 0;
+    input_idx = 0;
+    wrong_pad = expected_pad = -1;
+    mp_active = (mp_round - 1) & 1;
+    state = ST_MP_EXTEND;
+    input_t = D->timeout;
+    mp_ai_t = 0.55f;
+    mp_update_banner();
+}
+
+static void mp_fail_turn(int picked, int expected, const char *reason)
+{
+    int scorer = 1 - mp_active;
+    mp_wins[scorer]++;
+    if (seq_len > completed) completed = seq_len;
+    state = ST_MP_ROUND_END;
+    phase_t = 1.45f;
+    wrong_pad = picked;
+    expected_pad = expected;
+    if (expected >= 0 && expected < n_pads)
+        energy[expected] = 1.0f;
+    shake = 14.0f * SCALE;
+    flash_a = 0.45f;
+    flash_col = SP_RED;
+    spawn_ring(SP_RED, R_OUT * 1.3f);
+    sp_snd_flush();
+    sp_sweep(196, 139, 90); sp_sweep(185, 104, 160);
+    sp_noise(60); sp_sweep(120, 60, 120);
+    bool i_scored = (mp_role < 0) ? (scorer == 0) : (scorer == mp_role);
+    if (mp_wins[scorer] >= 2) {
+        mp_winner = scorer + 1;
+        set_banner(i_scored ? "YOU WIN!" : (scorer == 0 ? "P1 WINS!" : "P2 WINS!"),
+                   i_scored ? COL_OK : SP_RED);
+    } else {
+        set_banner(sp_fmt("%s  %s SCORES!", reason, scorer == 0 ? "P1" : "P2"),
+                   i_scored ? COL_OK : SP_RED);
+    }
+}
+
+static void start_common(int mode)
 {
     mode_i = sp_clampi(mode, 0, 2);
     D = &DIFFS[mode_i];
@@ -305,10 +368,29 @@ static void start(int mode)
     shx = shy = 0;
     amb_timer = 1.2f;
     tick = 0;
+}
+
+static void start(int mode)
+{
+    mp_vs = false;
+    mp_role = -1;
+    start_common(mode);
     next_step_and_watch();
 }
 
-static bool update(const sp_in_t *in, float dt)
+static void start_mp(int mode, int role, uint32_t seed)
+{
+    (void)seed;
+    mp_vs = true;
+    mp_role = role;
+    mp_wins[0] = mp_wins[1] = 0;
+    mp_round = 1;
+    mp_winner = 0;
+    start_common(mode);
+    mp_begin_round();
+}
+
+static bool update_common_fx(float dt)
 {
     gtime += dt;
     tick = (uint32_t)(gtime * D->bolt_rate);
@@ -346,7 +428,7 @@ static bool update(const sp_in_t *in, float dt)
     for (int i = 0; i < MAX_AMB; i++)
         if (ambs[i].life > 0) ambs[i].life -= dt;
 
-    float drag = 1.0f - 4.35f * dt;             /* the page: 0.93 per frame at 60 */
+    float drag = 1.0f - 4.35f * dt;
     if (drag < 0) drag = 0;
     for (int i = 0; i < MAX_SPARK; i++) {
         spark_t *s = &sparks[i];
@@ -362,6 +444,96 @@ static bool update(const sp_in_t *in, float dt)
         float p = 1.0f - (r->life > 0 ? r->life / 0.42f : 0);
         r->r = R_IN * 0.8f + (r->max_r - R_IN * 0.8f) * p;
     }
+    return true;
+}
+
+static bool update_mp(const sp_in_t *p1, const sp_in_t *p2, float dt)
+{
+    update_common_fx(dt);
+    const sp_in_t *act = (mp_active == 0) ? p1 : p2;
+
+    switch (state) {
+    case ST_MP_REPEAT:
+    case ST_MP_EXTEND: {
+        input_t -= dt;
+        int hit = -1;
+        if (mp_role < 0 && mp_active == 1) {
+            /* Deterministic fallback CPU for PC host testing */
+            mp_ai_t -= dt;
+            if (mp_ai_t <= 0.0f) {
+                mp_ai_t = 0.42f;
+                if (state == ST_MP_REPEAT) hit = seq[input_idx];
+                else hit = sp_rnd(n_pads);
+            }
+        } else {
+            for (int i = 0; i < n_pads; i++)
+                if (act->pressed & pads[i].btn) { hit = i; break; }
+        }
+
+        if (hit >= 0) {
+            if (state == ST_MP_REPEAT) {
+                int expected = seq[input_idx];
+                if (hit != expected) {
+                    mp_fail_turn(hit, expected, "WRONG!");
+                    break;
+                }
+                fire_pad(hit, 0.25f, true, 190);
+                input_idx++;
+                input_t = D->timeout;
+                if (input_idx >= seq_len) {
+                    state = ST_MP_EXTEND;
+                    input_t = D->timeout;
+                    mp_ai_t = 0.48f;
+                    spawn_ring(COL_OK, R_OUT * 1.28f);
+                    mp_update_banner();
+                }
+            } else {
+                /* Extend sequence by 1 frog and hand turn to rival! */
+                if (seq_len < MAX_SEQ)
+                    seq[seq_len++] = (uint8_t)hit;
+                if (seq_len > completed) completed = seq_len;
+                fire_pad(hit, 0.30f, true, 240);
+                spawn_ring(pads[hit].bright, R_OUT * 1.32f);
+                flash_a = 0.16f;
+                flash_col = pads[hit].col;
+                state = ST_MP_SWITCH;
+                phase_t = 0.55f;
+                set_banner(sp_fmt("PASS TO %s!", mp_active == 0 ? "P2" : "P1"), COL_OK);
+            }
+        } else if (input_t <= 0.0f) {
+            mp_fail_turn(-1, state == ST_MP_REPEAT ? seq[input_idx] : -1, "TIME UP!");
+        }
+        break;
+    }
+
+    case ST_MP_SWITCH:
+        phase_t -= dt;
+        if (phase_t <= 0.0f) {
+            mp_active ^= 1;
+            input_idx = 0;
+            input_t = D->timeout;
+            mp_ai_t = 0.55f;
+            state = ST_MP_REPEAT;
+            mp_update_banner();
+        }
+        break;
+
+    case ST_MP_ROUND_END:
+        phase_t -= dt;
+        if (phase_t <= 0.0f) {
+            if (mp_winner != 0)
+                return false;
+            mp_round++;
+            mp_begin_round();
+        }
+        break;
+    }
+    return true;
+}
+
+static bool update(const sp_in_t *in, float dt)
+{
+    update_common_fx(dt);
 
     switch (state) {
     case ST_WATCH:                              /* buttons are ignored here */
@@ -659,8 +831,9 @@ static void draw(void)
     /* the four singers on their shaded emerald lily pads */
     for (int i = 0; i < n_pads; i++) {
         const pad_t *p = &pads[i];
-        bool wrong = state == ST_FAIL && wrong_pad == i;
-        bool blinking = state == ST_FAIL && expected_pad == i && ((int)(gtime * 10) & 1) == 0;
+        bool is_fail = (state == ST_FAIL || state == ST_MP_ROUND_END);
+        bool wrong = is_fail && wrong_pad == i;
+        bool blinking = is_fail && expected_pad == i && ((int)(gtime * 10) & 1) == 0;
         float lit = energy[i];
         if (blinking && lit < 0.95f) lit = 0.95f;
         int x, y;
@@ -693,17 +866,19 @@ static void draw(void)
         int wx = ox - 12 + k * 9 + (int)(sp_sin(gtime * 1.6f + (float)k * 2.0f) * 4.0f);
         sp_fill(wx, wy, w, 1, sp_mix(moon, L->water_bot, 75));
     }
-    if (state == ST_INPUT && seq_len > 0) {
+    if ((state == ST_INPUT && seq_len > 0) || state == ST_MP_REPEAT || state == ST_MP_EXTEND) {
         float tf = sp_clampf(input_t / D->timeout, 0, 1);
         px_t c = tf < 0.3f ? SP_RED : sp_mix(moon, L->moon_ink, 145);
         if (tf > 0.01f) {
             arc(ox, oy, R_CORE - 4, -SP_PI / 2, SP_TAU * tf, c);
             arc(ox, oy, R_CORE - 5, -SP_PI / 2, SP_TAU * tf, c);
         }
-        float sf = (float)input_idx / (float)seq_len;
-        if (sf > 0) {
-            arc(ox, oy, R_CORE + 4, -SP_PI / 2, SP_TAU * sf, COL_OK);
-            arc(ox, oy, R_CORE + 5, -SP_PI / 2, SP_TAU * sf, COL_OK);
+        if ((state == ST_INPUT || state == ST_MP_REPEAT) && seq_len > 0) {
+            float sf = (float)input_idx / (float)seq_len;
+            if (sf > 0) {
+                arc(ox, oy, R_CORE + 4, -SP_PI / 2, SP_TAU * sf, COL_OK);
+                arc(ox, oy, R_CORE + 5, -SP_PI / 2, SP_TAU * sf, COL_OK);
+            }
         }
     }
     const char *main_s, *sub_s;
@@ -712,6 +887,29 @@ static void draw(void)
     case ST_WATCH:   main_s = sp_fmt("%d/%d", play_idx, seq_len); sub_s = "LISTEN"; break;
     case ST_INPUT:   main_s = sp_fmt("%d/%d", input_idx, seq_len); sub_s = "SING"; break;
     case ST_SUCCESS: main_s = "YES!"; sub_s = "IN TUNE"; mc = RGB(16, 110, 50); break;
+    case ST_MP_REPEAT: {
+        bool mine = (mp_role < 0) ? (mp_active == 0) : (mp_active == mp_role);
+        main_s = sp_fmt("%d/%d", input_idx, seq_len);
+        sub_s = mine ? "REPEAT" : (mp_active == 0 ? "P1" : "P2");
+        break;
+    }
+    case ST_MP_EXTEND: {
+        bool mine = (mp_role < 0) ? (mp_active == 0) : (mp_active == mp_role);
+        main_s = "+1";
+        sub_s = mine ? "ADD!" : (mp_active == 0 ? "P1" : "P2");
+        mc = RGB(16, 110, 50);
+        break;
+    }
+    case ST_MP_SWITCH:
+        main_s = mp_active == 0 ? "P2" : "P1";
+        sub_s = "NEXT";
+        mc = RGB(16, 110, 50);
+        break;
+    case ST_MP_ROUND_END:
+        main_s = mp_active == 0 ? "P2!" : "P1!";
+        sub_s = "POINT";
+        mc = RGB(190, 20, 40);
+        break;
     default:         main_s = "OOPS"; sub_s = "OFF KEY"; mc = RGB(190, 20, 40); break;
     }
     text_ink_c(SP_F_M, ox, oy - 13, main_s, mc);
@@ -748,16 +946,39 @@ static void draw(void)
     if (flash_a > 0.01f)
         sp_fill_add(0, 0, SP_W, SP_H, sp_scale(flash_col, scale_of(flash_a)));
 
-    char v1[12], v2[16];
-    snprintf(v1, sizeof v1, "%d", completed);
-    if (points >= 1000) snprintf(v2, sizeof v2, "%d,%03d", (int)(points / 1000), (int)(points % 1000));
-    else snprintf(v2, sizeof v2, "%d", (int)points);
-    sp_hud_row("SONG", v1, "SCORE", v2, NULL, NULL);
+    if (mp_vs) {
+        char v1[8], v2[8], v3[8];
+        snprintf(v1, sizeof v1, "%d", mp_wins[0]);
+        snprintf(v2, sizeof v2, "%d", mp_wins[1]);
+        snprintf(v3, sizeof v3, "%d", seq_len);
+        sp_hud_row(mp_role == 0 ? "P1*" : "P1", v1,
+                   mp_role == 1 ? "P2*" : (mp_role < 0 ? "CPU" : "P2"), v2,
+                   "SEQ", v3);
+    } else {
+        char v1[12], v2[16];
+        snprintf(v1, sizeof v1, "%d", completed);
+        if (points >= 1000) snprintf(v2, sizeof v2, "%d,%03d", (int)(points / 1000), (int)(points % 1000));
+        else snprintf(v2, sizeof v2, "%d", (int)points);
+        sp_hud_row("SONG", v1, "SCORE", v2, NULL, NULL);
+    }
     sp_banner(SP_W / 2, BANNER_Y, banner, banner_col);
 }
 
-static int32_t score(void) { return completed; }
-static const char *verdict(void) { return "OUT OF TUNE"; }
+static int32_t score(void)
+{
+    if (mp_vs)
+        return mp_role == 1 ? mp_wins[1] : mp_wins[0];
+    return completed;
+}
+static const char *verdict(void)
+{
+    if (mp_vs) {
+        if (mp_role == 0) return mp_winner == 1 ? "YOU WIN!" : "P2 WINS!";
+        if (mp_role == 1) return mp_winner == 2 ? "YOU WIN!" : "P1 WINS!";
+        return mp_winner == 1 ? "YOU WIN!" : "RIVAL WINS!";
+    }
+    return "OUT OF TUNE";
+}
 
 /* the card in the launcher: magical moonlit lotus pond, choir singing in turn */
 static void icon(int cx, int cy, float t)
@@ -868,4 +1089,16 @@ const sp_game_t game_synapse = {
     .unit = " NOTES", .decimals = 0,
     .start = start, .update = update, .draw = draw, .score = score,
     .verdict = verdict, .icon = icon, .mascot = mascot,
+};
+
+const sp_game_t game_synapse_vs = {
+    .name = "FROG CHOIR VS", .sub = "2P MEMORY CHORUS DUEL",
+    .pal = pal, .ui = SP_UI_ROUND, .song = &song,
+    .help = { "REPEAT THE SONG, ADD +1 FROG", "STICK: POINT AT THE FROG", "FIRST TO 2 ROUNDS WINS!" },
+    .unit = " WINS", .decimals = 0,
+    .start = start, .update = update, .draw = draw, .score = score,
+    .verdict = verdict, .icon = icon, .mascot = NULL,
+    .modes = { "DUSK", "MIDNIGHT", "DAWN" },
+    .start_mp = start_mp, .update_mp = update_mp,
+    .mp_only = true,
 };
